@@ -567,11 +567,319 @@ print(f"Most distinctive for {s_b}:", res.tail(10)["word"].tolist())
 res.head(20)
 ''',
     ),
+
+    # ── Visualizations & Plots ──────────────────────────────────────────────
+    LabScript(
+        group="Visualizations & Plots",
+        title="Daily Volume + Rolling Avg",
+        filename="v1_daily_activity_rolling.py",
+        description="Interactive bar + 7-day rolling average trend of messages over time (Plotly).",
+        code='''"""V1 - Daily message volume with 7-day rolling average."""
+import pandas as pd
+import plotly.graph_objects as go
+
+df = pd.read_csv("{dataset_path}")
+if "record_type" in df.columns:
+    df = df[df["record_type"] == "message"].copy()
+
+df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+daily = df.dropna(subset=["timestamp"]).set_index("timestamp").resample("D").size().rename("count").reset_index()
+daily["rolling_7d"] = daily["count"].rolling(7, min_periods=1).mean()
+
+fig = go.Figure()
+fig.add_bar(x=daily["timestamp"], y=daily["count"], name="Daily messages", opacity=0.6)
+fig.add_scatter(x=daily["timestamp"], y=daily["rolling_7d"], name="7-day avg", mode="lines", line=dict(width=2.5))
+fig.update_layout(title="Daily Message Volume & 7-Day Rolling Average", xaxis_title="Date", yaxis_title="Messages")
+fig.show()
+daily.tail(14)
+''',
+    ),
+    LabScript(
+        group="Visualizations & Plots",
+        title="Participant Timeline Comparison",
+        filename="v2_sender_timeline_comparison.py",
+        description="Weekly message counts plotted separately for each participant (Plotly).",
+        code='''"""V2 - Weekly messages over time by participant."""
+import pandas as pd
+import plotly.express as px
+
+df = pd.read_csv("{dataset_path}")
+if "record_type" in df.columns:
+    df = df[df["record_type"] == "message"].copy()
+
+df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+df = df.dropna(subset=["timestamp"])
+if "sender" not in df.columns:
+    df["sender"] = "All"
+
+df["week"] = df["timestamp"].dt.to_period("W").dt.start_time
+weekly = df.groupby(["week", "sender"]).size().reset_index(name="messages")
+fig = px.line(weekly, x="week", y="messages", color="sender", markers=True, title="Weekly Messages by Participant")
+fig.show()
+weekly.tail(14)
+''',
+    ),
+    LabScript(
+        group="Visualizations & Plots",
+        title="Message Length Boxplot by Sender",
+        filename="v3_message_length_boxplot.py",
+        description="Compare word count distributions and outliers across participants (Plotly).",
+        code='''"""V3 - Word count distribution boxplot by participant."""
+import pandas as pd
+import plotly.express as px
+
+df = pd.read_csv("{dataset_path}")
+if "record_type" in df.columns:
+    df = df[df["record_type"] == "message"].copy()
+
+df["word_count"] = df["text"].fillna("").astype(str).str.split().str.len()
+if "sender" not in df.columns:
+    df["sender"] = "All"
+
+# Cap extreme outliers for readability (edit cap as needed)
+clipped = df[df["word_count"] <= df["word_count"].quantile(0.99)]
+fig = px.box(clipped, x="sender", y="word_count", color="sender", points=False,
+             title="Word Count Distribution by Participant (up to 99th percentile)")
+fig.show()
+df.groupby("sender")["word_count"].describe().round(2)
+''',
+    ),
+    LabScript(
+        group="Visualizations & Plots",
+        title="Weekday × Hour Heatmap",
+        filename="v4_weekday_hour_heatmap.py",
+        description="2D heatmap showing peak chatting hours for every day of the week (Plotly).",
+        code='''"""V4 - Weekday x Hour-of-Day activity heatmap."""
+import pandas as pd
+import plotly.express as px
+
+df = pd.read_csv("{dataset_path}")
+if "record_type" in df.columns:
+    df = df[df["record_type"] == "message"].copy()
+
+df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+df = df.dropna(subset=["timestamp"])
+order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+df["weekday"] = pd.Categorical(df["timestamp"].dt.day_name(), categories=order, ordered=True)
+df["hour"] = df["timestamp"].dt.hour
+
+piv = df.pivot_table(index="weekday", columns="hour", values="text", aggfunc="count", fill_value=0, observed=False)
+fig = px.imshow(piv, aspect="auto", title="Activity Heatmap: Weekday vs Hour of Day", labels=dict(x="Hour", y="Weekday", color="Messages"))
+fig.show()
+piv
+''',
+    ),
+    LabScript(
+        group="Visualizations & Plots",
+        title="Top Emojis by Participant",
+        filename="v5_top_emojis_by_sender.py",
+        description="Grouped bar chart comparing the top Unicode emojis per participant.",
+        code='''"""V5 - Top Unicode emojis compared by participant."""
+import pandas as pd
+import plotly.express as px
+from collections import Counter
+import regex
+
+df = pd.read_csv("{dataset_path}")
+if "record_type" in df.columns:
+    df = df[df["record_type"] == "message"].copy()
+if "sender" not in df.columns:
+    df["sender"] = "All"
+
+g_re = regex.compile(r"\\X")
+def get_emojis(s):
+    if not isinstance(s, str) or s.isascii():
+        return []
+    return [g for g in g_re.findall(s) if any(0x1F300 <= ord(c) <= 0x1FAFF or 0x2600 <= ord(c) <= 0x27BF for c in g)]
+
+rows = []
+for _, r in df.iterrows():
+    for em in get_emojis(r.get("text", "")):
+        rows.append({"sender": r["sender"], "emoji": em})
+
+edf = pd.DataFrame(rows)
+if edf.empty:
+    print("No emojis found.")
+else:
+    top_em = edf["emoji"].value_counts().head(12).index.tolist()
+    sub = edf[edf["emoji"].isin(top_em)].groupby(["emoji", "sender"]).size().reset_index(name="count")
+    fig = px.bar(sub, x="emoji", y="count", color="sender", barmode="group", title="Top 12 Emojis by Participant")
+    fig.show()
+    sub.sort_values("count", ascending=False).head(20)
+''',
+    ),
+    LabScript(
+        group="Visualizations & Plots",
+        title="Response-Time Distribution",
+        filename="v6_response_time_histogram.py",
+        description="Histogram of cross-participant reply times in minutes (capped at 120 min).",
+        code='''"""V6 - Cross-participant response-time distribution (<= 120 min)."""
+import pandas as pd
+import plotly.express as px
+
+CAP_MIN = 120
+df = pd.read_csv("{dataset_path}")
+if "record_type" in df.columns:
+    df = df[df["record_type"] == "message"].copy()
+if "sender" not in df.columns:
+    raise ValueError("Requires a sender column.")
+
+df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+df = df.dropna(subset=["timestamp"]).sort_values("timestamp").reset_index(drop=True)
+
+rows = []
+for i in range(1, len(df)):
+    if df.loc[i, "sender"] != df.loc[i - 1, "sender"]:
+        mins = (df.loc[i, "timestamp"] - df.loc[i - 1, "timestamp"]).total_seconds() / 60.0
+        if 0 <= mins <= CAP_MIN:
+            rows.append({"responder": df.loc[i, "sender"], "minutes": round(mins, 2)})
+
+rdf = pd.DataFrame(rows)
+fig = px.histogram(rdf, x="minutes", color="responder", barmode="overlay", nbins=40, opacity=0.65,
+                   title=f"Response Time Histogram (<= {CAP_MIN} min)")
+fig.show()
+rdf.groupby("responder")["minutes"].agg(["count", "median", "mean"]).round(2)
+''',
+    ),
+    LabScript(
+        group="Visualizations & Plots",
+        title="Word Frequency Zipf Curve (Log-Log)",
+        filename="v7_word_zipf_curve.py",
+        description="Log-log rank vs frequency plot illustrating Zipf's law on your corpus.",
+        code='''"""V7 - Log-log Zipf word frequency curve."""
+import re
+from collections import Counter
+import pandas as pd
+import plotly.express as px
+
+df = pd.read_csv("{dataset_path}")
+if "record_type" in df.columns:
+    df = df[df["record_type"] == "message"].copy()
+
+counts = Counter()
+for txt in df["text"].fillna("").astype(str):
+    counts.update(re.findall(r"[a-z]+", txt.lower()))
+
+zdf = pd.DataFrame(counts.most_common(500), columns=["word", "frequency"])
+zdf["rank"] = range(1, len(zdf) + 1)
+fig = px.line(zdf, x="rank", y="frequency", hover_name="word", log_x=True, log_y=True,
+              title="Zipf Curve: Word Rank vs Frequency (Log-Log)")
+fig.show()
+zdf.head(20)
+''',
+    ),
+    LabScript(
+        group="Visualizations & Plots",
+        title="Cumulative Messages Growth",
+        filename="v8_monthly_growth_cumulative.py",
+        description="Cumulative message count curve over time per participant (Plotly).",
+        code='''"""V8 - Cumulative message growth over time."""
+import pandas as pd
+import plotly.express as px
+
+df = pd.read_csv("{dataset_path}")
+if "record_type" in df.columns:
+    df = df[df["record_type"] == "message"].copy()
+
+df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+df = df.dropna(subset=["timestamp"]).sort_values("timestamp")
+if "sender" not in df.columns:
+    df["sender"] = "All"
+
+df["day"] = df["timestamp"].dt.floor("D")
+daily = df.groupby(["day", "sender"]).size().reset_index(name="n")
+daily["cumulative"] = daily.groupby("sender")["n"].cumsum()
+fig = px.line(daily, x="day", y="cumulative", color="sender", title="Cumulative Message Growth Over Time")
+fig.show()
+daily.tail(10)
+''',
+    ),
+    LabScript(
+        group="Visualizations & Plots",
+        title="TF-IDF 2D PCA Scatter",
+        filename="v9_tfidf_pca_2d_scatter.py",
+        description="Project TF-IDF document vectors to 2D with PCA and color by participant.",
+        code='''"""V9 - 2D PCA projection of TF-IDF vectors (sample of 600 messages)."""
+import pandas as pd
+import plotly.express as px
+from sklearn.decomposition import TruncatedSVD
+from sklearn.feature_extraction.text import TfidfVectorizer
+
+df = pd.read_csv("{dataset_path}")
+if "record_type" in df.columns:
+    df = df[df["record_type"] == "message"].copy()
+
+sub = df[df["text"].fillna("").astype(str).str.split().str.len() >= 4].head(600).copy()
+vec = TfidfVectorizer(max_features=800, stop_words="english")
+X = vec.fit_transform(sub["text"].astype(str))
+coords = TruncatedSVD(n_components=2, random_state=42).fit_transform(X)
+sub["x"], sub["y"] = coords[:, 0], coords[:, 1]
+sub["preview"] = sub["text"].astype(str).str[:80]
+
+fig = px.scatter(sub, x="x", y="y", color="sender" if "sender" in sub.columns else None,
+                 hover_data=["preview"], opacity=0.75, title="2D LSA/SVD Projection of Messages")
+fig.show()
+sub[["preview", "x", "y"]].head(10)
+''',
+    ),
+    LabScript(
+        group="Visualizations & Plots",
+        title="Matplotlib 2×2 Summary Grid",
+        filename="v10_matplotlib_summary_grid.py",
+        description="Clean 2×2 Matplotlib figure: word lengths, hourly bar, top words, sender split.",
+        code='''"""V10 - Matplotlib 2x2 corpus summary dashboard."""
+import re
+from collections import Counter
+import matplotlib.pyplot as plt
+import pandas as pd
+
+df = pd.read_csv("{dataset_path}")
+if "record_type" in df.columns:
+    df = df[df["record_type"] == "message"].copy()
+
+df["word_count"] = df["text"].fillna("").astype(str).str.split().str.len()
+df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+
+fig, axes = plt.subplots(2, 2, figsize=(11, 7))
+fig.suptitle("TextLab Corpus Summary", fontsize=14, fontweight="bold")
+
+# 1. Word count histogram
+wc = df["word_count"].clip(upper=df["word_count"].quantile(0.98))
+axes[0, 0].hist(wc, bins=25, color="#5b8def", edgecolor="#0e1014")
+axes[0, 0].set_title("Word Count per Message (<= 98th pct)")
+
+# 2. Hourly activity
+hrs = df["timestamp"].dropna().dt.hour.value_counts().reindex(range(24), fill_value=0).sort_index()
+axes[0, 1].bar(hrs.index, hrs.values, color="#34d399")
+axes[0, 1].set_title("Messages by Hour of Day")
+
+# 3. Top 10 words
+vocab = Counter(w for t in df["text"].fillna("").astype(str) for w in re.findall(r"[a-z]{3,}", t.lower()))
+top10 = vocab.most_common(10)[::-1]
+axes[1, 0].barh([w for w, _ in top10], [c for _, c in top10], color="#a78bfa")
+axes[1, 0].set_title("Top 10 Words (>=3 letters)")
+
+# 4. Messages per sender
+if "sender" in df.columns:
+    sc = df["sender"].value_counts().head(6)
+    axes[1, 1].bar(sc.index.astype(str), sc.values, color="#fbbf24")
+    axes[1, 1].set_title("Messages by Participant")
+else:
+    axes[1, 1].text(0.5, 0.5, "No sender column", ha="center", va="center")
+
+plt.tight_layout()
+plt.show()
+''',
+    ),
 )
 
 
 def grouped_lab_scripts() -> dict[str, list[LabScript]]:
-    out: dict[str, list[LabScript]] = {"Major NLP": [], "Quirky Chat Lab": []}
+    out: dict[str, list[LabScript]] = {
+        "Major NLP": [],
+        "Visualizations & Plots": [],
+        "Quirky Chat Lab": [],
+    }
     for s in LAB_SCRIPTS:
         out.setdefault(s.group, []).append(s)
     return out

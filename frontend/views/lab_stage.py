@@ -94,7 +94,7 @@ def render_lab_stage(rt: TextLabRuntime, project_id: str) -> None:
 
     # Collapsible NLP & Quirky Script Library (20 editable scripts)
     if active_ds is not None:
-        with st.expander("NLP & Quirky Script Library (20 editable scripts)", expanded=False):
+        with st.expander("NLP, Visualization & Quirky Script Library (30 editable scripts)", expanded=False):
             grouped = grouped_lab_scripts()
             g_col, s_col, b_col = st.columns([1.2, 2.2, 1.1])
             chosen_group = g_col.selectbox("Collection", list(grouped.keys()), key=f"lib_grp_{project_id}")
