@@ -28,10 +28,21 @@ UTILITY_PAGES: tuple[tuple[str, str], ...] = (
 )
 
 
+RUNTIME_VERSION = "0.3.1"
+
+
 @st.cache_resource(show_spinner=False)
-def get_runtime() -> TextLabRuntime:
+def _build_runtime(version: str = RUNTIME_VERSION) -> TextLabRuntime:
     """Singleton in-process backend runtime (~0 ms IPC overhead)."""
     return TextLabRuntime()
+
+
+def get_runtime() -> TextLabRuntime:
+    rt = _build_runtime(RUNTIME_VERSION)
+    if not hasattr(rt.ingestion, "register_raw_text_dataset"):
+        _build_runtime.clear()
+        rt = _build_runtime(RUNTIME_VERSION)
+    return rt
 
 
 def init_session_state() -> None:
