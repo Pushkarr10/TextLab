@@ -1,0 +1,2 @@
+# Streamlit Community Cloud installs dependencies from root requirements.txt
+-r backend/requirements.txt
