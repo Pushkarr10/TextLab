@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local workspace data & SQLite DB (keep directory structure only)
+workspace/textlab.db
+workspace/textlab.db-shm
+workspace/textlab.db-wal
+workspace/projects/*
+!workspace/projects/.gitkeep
+
+# Secrets / OS / IDE
+.env
+.env.local
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
