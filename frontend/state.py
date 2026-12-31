@@ -28,7 +28,7 @@ UTILITY_PAGES: tuple[tuple[str, str], ...] = (
 )
 
 
-RUNTIME_VERSION = "0.3.1"
+RUNTIME_VERSION = "0.3.2"
 
 
 @st.cache_resource(show_spinner=False)

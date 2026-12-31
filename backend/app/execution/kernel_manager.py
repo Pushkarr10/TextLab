@@ -42,7 +42,8 @@ try:
 
     class _TextLabPlotlyRenderer(_TL_BaseRenderer):
         def render(self, fig_dict):
-            _tl_display({"application/vnd.plotly.v1+json": fig_dict}, raw=True)
+            _safe = _tl_json.loads(_tl_pio.to_json(fig_dict))
+            _tl_display({"application/vnd.plotly.v1+json": _safe}, raw=True)
 
     _tl_pio.renderers["textlab"] = _TextLabPlotlyRenderer()
     _tl_pio.renderers.default = "textlab"
@@ -95,7 +96,7 @@ try:
         if _pfmt is None:
             _pfmt = _TL_BaseFormatter(format_type="application/vnd.plotly.v1+json")
             _tl_ip.display_formatter.formatters["application/vnd.plotly.v1+json"] = _pfmt
-        _pfmt.for_type(_tl_go.Figure, lambda fig: fig.to_plotly_json())
+        _pfmt.for_type(_tl_go.Figure, lambda fig: _tl_json.loads(fig.to_json()))
 except Exception:
     pass
 
