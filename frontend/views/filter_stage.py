@@ -64,6 +64,35 @@ def render_filter_stage(rt: TextLabRuntime, project_id: str) -> None:
         st.session_state[rk] = reset_ver + 1
         st.rerun()
 
+    # ── A0. Record Type Filtering (raw parsed conversational TXT records) ───
+    selected_record_types: list[str] = []
+    multiline_only = False
+    if meta.record_type_counts:
+        with st.expander("Record Type Filtering", expanded=True):
+            rt_counts = meta.record_type_counts
+            st.caption(
+                "Detected types: "
+                + " · ".join(f"**{t}**: {c:,}" for t, c in sorted(rt_counts.items(), key=lambda x: -x[1]))
+            )
+            all_types = list(rt_counts.keys())
+            rt_mode = st.radio(
+                "Quick preset",
+                ["Messages only (recommended)", "Keep all types", "Custom selection"],
+                index=1,
+                horizontal=True,
+                key=k("rt_preset"),
+            )
+            if rt_mode == "Messages only (recommended)" and "message" in all_types:
+                selected_record_types = ["message"]
+            elif rt_mode == "Custom selection":
+                selected_record_types = st.multiselect(
+                    "Include record types",
+                    options=all_types,
+                    default=[t for t in all_types if t == "message"] or all_types,
+                    key=k("rt_custom"),
+                )
+            multiline_only = st.checkbox("Multiline messages only", value=False, key=k("ml_only"))
+
     # ── A. Participant Filtering ────────────────────────────────────────────
     selected_participants: list[str] = []
     excluded_participants: list[str] = []
@@ -169,6 +198,8 @@ def render_filter_stage(rt: TextLabRuntime, project_id: str) -> None:
         num_opt = fc3.selectbox("Number filter", ["All", "Only with numbers", "Only without numbers"], key=k("num"))
 
     flt = DatasetFilterRequest(
+        selected_record_types=selected_record_types,
+        multiline_only=multiline_only,
         selected_participants=selected_participants,
         excluded_participants=excluded_participants,
         start_date=start_date_str,

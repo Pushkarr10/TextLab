@@ -28,6 +28,7 @@ from frontend.state import (
     cached_conversational,
     cached_emojis,
     cached_expressions,
+    cached_hmm_tracker,
     cached_load_df,
     cached_ngrams,
     cached_overview,
@@ -269,6 +270,62 @@ def render_explore_stage(rt: TextLabRuntime, project_id: str) -> None:
                     line_series_chart(ex_res["timeline"], "period", "count", "Expression frequency over time", "Month", "Occurrences", color_col="expression", dark=dark),
                     use_container_width=True,
                 )
+
+        # ── 'm' count in 'hmm...' against time ──────────────────────────────
+        st.markdown('<div class="tl-divider"></div>', unsafe_allow_html=True)
+        st.markdown("#### Elongation Lab: Number of `m` in `hmm` vs Time")
+        hc1, hc2, hc3, hc4 = st.columns([1.0, 1.0, 1.0, 1.2])
+        h_prefix = hc1.text_input("Prefix", value="h", max_chars=4, key=f"hmm_pre_{ds.id}")
+        h_char = hc2.text_input("Repeated char", value="m", max_chars=2, key=f"hmm_chr_{ds.id}")
+        h_min = hc3.number_input("Min repeats", min_value=1, max_value=10, value=1, key=f"hmm_min_{ds.id}")
+        h_group = hc4.selectbox("Group by", ["day", "week", "month"], index=1, key=f"hmm_grp_{ds.id}")
+
+        hmm_res = cached_hmm_tracker(
+            ds.id, ds.sha256, ds.sender_field, ds.timestamp_field,
+            h_prefix, h_char, int(h_min), h_group,
+        )
+        if hmm_res["total_occurrences"] == 0:
+            st.caption(f"No `{h_prefix}{h_char}+` matches found in the active dataset.")
+        else:
+            hm1, hm2, hm3, hm4 = st.columns(4)
+            hm1.metric("Total matches", f"{hmm_res['total_occurrences']:,}")
+            hm2.metric(f"Avg `{h_char}` count", f"{hmm_res['avg_m_count']}")
+            hm3.metric(f"Max `{h_char}` count", f"{hmm_res['max_m_count']}")
+            hm4.metric("Distinct lengths", f"{hmm_res['unique_lengths']}")
+
+            if hmm_res["timeline"]:
+                import plotly.graph_objects as go
+                from backend.app.visualization.theme import apply_chart_theme, palette
+
+                tdf = pd.DataFrame(hmm_res["timeline"])
+                cols_p = palette(dark)
+                fig_tl = go.Figure()
+                fig_tl.add_trace(go.Scatter(x=tdf["period_str"], y=tdf["avg_m"], name=f"Avg `{h_char}` count", mode="lines+markers", line=dict(color=cols_p[0], width=2)))
+                fig_tl.add_trace(go.Scatter(x=tdf["period_str"], y=tdf["max_m"], name=f"Max `{h_char}` count", mode="lines+markers", line=dict(color=cols_p[4], dash="dot")))
+                apply_chart_theme(fig_tl, f"Number of '{h_char}' in '{h_prefix}{h_char}+' over time ({h_group})", "Period", f"Count of '{h_char}'", dark)
+                st.plotly_chart(fig_tl, use_container_width=True)
+
+            if hmm_res["scatter"]:
+                import plotly.express as px
+                from backend.app.visualization.theme import apply_chart_theme, palette
+
+                sdf = pd.DataFrame(hmm_res["scatter"])
+                fig_sc = px.scatter(
+                    sdf, x="timestamp_iso", y="m_count",
+                    color="sender" if ds.sender_field else None,
+                    hover_data=["token", "snippet"],
+                    color_discrete_sequence=palette(dark),
+                )
+                apply_chart_theme(fig_sc, f"Every '{h_prefix}{h_char}+' occurrence by timestamp", "Timestamp", f"Number of '{h_char}'", dark, height=300)
+                st.plotly_chart(fig_sc, use_container_width=True)
+
+            dc1, dc2 = st.columns([1.2, 1.0])
+            dc1.plotly_chart(
+                simple_bar_chart(hmm_res["distribution"], "label", "occurrences", f"Length distribution ({h_prefix}{h_char}+)", "Variant", "Occurrences", dark=dark, height=280),
+                use_container_width=True,
+            )
+            if hmm_res["by_participant"]:
+                dc2.dataframe(pd.DataFrame(hmm_res["by_participant"]), use_container_width=True, hide_index=True, height=280)
 
     # ── Tab 6: Conversational Statistics ────────────────────────────────────
     with tabs[5]:

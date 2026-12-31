@@ -6,6 +6,7 @@ import streamlit as st
 from backend.app.intelligence.conversational import analyze_conversational
 from backend.app.intelligence.emojis import analyze_emojis
 from backend.app.intelligence.expressions import track_expressions
+from backend.app.intelligence.hmm_tracker import analyze_hmm_length_over_time
 from backend.app.intelligence.ngrams import analyze_ngrams
 from backend.app.intelligence.overview import compute_overview
 from backend.app.intelligence.temporal import analyze_temporal
@@ -163,4 +164,27 @@ def cached_conversational(dataset_id: str, sha256: str, sender_col: str | None, 
         sender_col=sender_col,
         timestamp_col=ts_col,
         response_max_minutes=response_max_min,
+    )
+
+
+@st.cache_data(show_spinner=False, max_entries=24)
+def cached_hmm_tracker(
+    dataset_id: str,
+    sha256: str,
+    sender_col: str | None,
+    ts_col: str | None,
+    prefix: str,
+    repeat_char: str,
+    min_repeats: int,
+    grouping: str,
+):
+    df = cached_load_df(dataset_id, sha256)
+    return analyze_hmm_length_over_time(
+        df,
+        sender_col=sender_col,
+        timestamp_col=ts_col,
+        prefix=prefix,
+        repeat_char=repeat_char,
+        min_repeats=min_repeats,
+        grouping=grouping,  # type: ignore[arg-type]
     )

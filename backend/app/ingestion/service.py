@@ -1,6 +1,7 @@
 """End-to-end ingestion orchestration preserving untouched raw archives."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,13 @@ from backend.app.core.config import Settings
 from backend.app.core.security import safe_filename, slugify
 from backend.app.datasets.service import DatasetService
 from backend.app.ingestion.parsers import detect_schema, parse_files_to_dataframe
+from backend.app.ingestion.txt_parser import (
+    DateOrder,
+    ParseResult,
+    ParserProfile,
+    parse_raw_text,
+    write_jsonl_records,
+)
 from backend.app.ingestion.zip_guard import (
     FORMAT_MAP,
     inspect_zip_bytes,
@@ -133,6 +141,81 @@ class IngestionService:
             target_subdir="data/processed",
         )
         return dataset, parse_errors
+
+    def register_raw_text_dataset(
+        self,
+        project_id: str,
+        dataset_name: str,
+        raw_bytes: bytes,
+        source_filename: str,
+        profile: ParserProfile = "auto",
+        date_order: DateOrder = "auto",
+        encoding: str = "auto",
+        raw_archive_bytes: bytes | None = None,
+        raw_archive_name: str | None = None,
+    ) -> tuple[DatasetOut, ParseResult]:
+        """First-step raw TXT ingestion: preserve untouched original, parse, store JSONL + CSV & register."""
+        root = self.projects.project_root(project_id)
+        safe_txt_name = safe_filename(source_filename, "chat.txt")
+        batch_dir = self._unique_subdir(root / "data" / "raw", Path(safe_txt_name).stem)
+        batch_dir.mkdir(parents=True, exist_ok=True)
+
+        # Preserve original raw TXT (and original ZIP if uploaded via ZIP) untouched
+        raw_txt_path = batch_dir / safe_txt_name
+        raw_txt_path.write_bytes(raw_bytes)
+        raw_ref = raw_txt_path.resolve().relative_to(root.resolve()).as_posix()
+
+        if raw_archive_bytes is not None and raw_archive_name:
+            safe_zip = safe_filename(raw_archive_name, "upload.zip")
+            raw_zip_path = batch_dir / safe_zip
+            raw_zip_path.write_bytes(raw_archive_bytes)
+            raw_ref = raw_zip_path.resolve().relative_to(root.resolve()).as_posix()
+
+        parsed = parse_raw_text(
+            raw_bytes,
+            source_file=safe_txt_name,
+            profile=profile,
+            date_order=date_order,
+            encoding=encoding,
+        )
+
+        # Save parsing config & warnings alongside untouched raw file
+        config_path = batch_dir / "parsing_config.json"
+        config_path.write_text(json.dumps(parsed.summary_dict(), indent=2), encoding="utf-8")
+
+        # Save normalized JSONL representation in data/processed/ for structured inspection
+        jsonl_slug = slugify(dataset_name, "dataset")
+        processed_dir = root / "data" / "processed"
+        processed_dir.mkdir(parents=True, exist_ok=True)
+        jsonl_path = processed_dir / f"{jsonl_slug}.jsonl"
+        idx = 2
+        while jsonl_path.exists():
+            jsonl_path = processed_dir / f"{jsonl_slug}_{idx}.jsonl"
+            idx += 1
+        write_jsonl_records(parsed.df, jsonl_path)
+
+        has_sender = "sender" in parsed.df.columns and parsed.df["sender"].notna().any()
+        has_ts = "timestamp" in parsed.df.columns and parsed.df["timestamp"].notna().any()
+
+        ds = self.datasets.register_dataframe(
+            project_id=project_id,
+            name=dataset_name,
+            df=parsed.df,
+            original_filename=raw_archive_name or source_filename,
+            source_format="txt_parsed",
+            stage="raw",
+            text_field="text",
+            doc_id_field="message_id",
+            sender_field="sender" if has_sender else None,
+            timestamp_field="timestamp" if has_ts else None,
+            raw_relative_path=raw_ref,
+            target_subdir="data/processed",
+            processing_meta={
+                "parser": parsed.summary_dict(),
+                "jsonl_path": jsonl_path.resolve().relative_to(root.resolve()).as_posix(),
+            },
+        )
+        return ds, parsed
 
     def ingest_zip_direct(
         self,

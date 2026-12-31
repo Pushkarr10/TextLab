@@ -71,6 +71,11 @@ class DatasetMetadataSummary(BaseModel):
     invalid_timestamps: int = 0
     date_min: str | None = None
     date_max: str | None = None
+    record_type_counts: dict[str, int] = Field(default_factory=dict)
+    parser_profile: str = ""
+    timestamp_format: str = ""
+    multiline_count: int = 0
+    unparsed_count: int = 0
 
 
 class DatasetOut(BaseModel):
@@ -124,6 +129,9 @@ class DatasetFilterRequest(BaseModel):
     expressions: list[str] = Field(default_factory=list)
 
     # Structural filters
+    selected_record_types: list[str] = Field(default_factory=list)
+    excluded_record_types: list[str] = Field(default_factory=list)
+    multiline_only: bool = False
     min_words: int | None = None
     max_words: int | None = None
     min_chars: int | None = None

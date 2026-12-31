@@ -91,6 +91,49 @@ def render_lab_stage(rt: TextLabRuntime, project_id: str) -> None:
         st.session_state["active_tab"][project_id] = next(iter(tabs_map))
         st.rerun()
 
+    # Quick laboratory snippet: count number of 'm' in 'hmm' against time
+    if active_ds is not None:
+        with st.expander("Laboratory tool: `m` in `hmm` vs Time"):
+            st.caption("Tracks the length of repeated `m`s in `hm`/`hmm`/`hmmm`/... across timestamps in your active dataset.")
+            if st.button("Open `hmm` m-count vs Time Script in Editor"):
+                hmm_code = f'''"""Count the number of 'm' in 'hmm' variants against time."""
+import re
+import pandas as pd
+import plotly.express as px
+
+df = pd.read_csv("{active_ds.relative_path}")
+if "record_type" in df.columns:
+    df = df[df["record_type"] == "message"].copy()
+
+rows = []
+pat = re.compile(r"\\bh(m+)\\b", re.IGNORECASE)
+for _, r in df.iterrows():
+    text = str(r.get("text", ""))
+    for m in pat.finditer(text):
+        rows.append({{
+            "timestamp": r.get("timestamp"),
+            "sender": r.get("sender", "All"),
+            "token": m.group(0).lower(),
+            "m_count": len(m.group(1)),
+        }})
+
+hmm_df = pd.DataFrame(rows)
+hmm_df["timestamp"] = pd.to_datetime(hmm_df["timestamp"], errors="coerce")
+hmm_df = hmm_df.dropna(subset=["timestamp"]).sort_values("timestamp")
+print(f"Found {{len(hmm_df)}} occurrences | avg m = {{hmm_df['m_count'].mean():.2f}} | max m = {{hmm_df['m_count'].max()}}")
+
+fig = px.scatter(hmm_df, x="timestamp", y="m_count", color="sender", hover_data=["token"],
+                 title="Number of 'm' in 'hmm' vs Time")
+fig.show()
+
+# Weekly average trend
+weekly = hmm_df.set_index("timestamp").resample("W")["m_count"].agg(["count", "mean", "max"]).reset_index()
+weekly.round(2)
+'''
+                tabs_map["hmm_m_vs_time.py"] = {"path": "scripts/hmm_m_vs_time.py", "code": hmm_code, "dirty": True}
+                st.session_state["active_tab"][project_id] = "hmm_m_vs_time.py"
+                st.rerun()
+
     if st.session_state.get(f"lab_show_open_{project_id}", False):
         saved = rt.files.list_scripts(project_id)
         if saved:

@@ -58,8 +58,15 @@ def compute_metadata_summary(
             date_min = parsed[valid_mask].min().isoformat(sep=" ", timespec="seconds")
             date_max = parsed[valid_mask].max().isoformat(sep=" ", timespec="seconds")
         else:
-            # Keep column flag honest: column exists, no valid timestamps
             has_ts = False
+
+    record_type_counts: dict[str, int] = {}
+    if "record_type" in df.columns:
+        record_type_counts = {
+            str(k): int(v) for k, v in df["record_type"].fillna("message").astype(str).value_counts().items()
+        }
+    multiline_count = int(df["is_multiline"].astype(bool).sum()) if "is_multiline" in df.columns else 0
+    unparsed_count = int(record_type_counts.get("unparsed", 0))
 
     return DatasetMetadataSummary(
         columns=columns,
@@ -71,6 +78,9 @@ def compute_metadata_summary(
         invalid_timestamps=invalid_ts,
         date_min=date_min,
         date_max=date_max,
+        record_type_counts=record_type_counts,
+        multiline_count=multiline_count,
+        unparsed_count=unparsed_count,
     )
 
 

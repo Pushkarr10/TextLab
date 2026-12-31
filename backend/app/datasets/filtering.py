@@ -100,7 +100,20 @@ def apply_filters(
                 mask &= valid & ((ts.dt.hour >= h_start) | (ts.dt.hour <= h_end))
             active.append(f"Hours: {h_start:02d}:00–{h_end:02d}:59")
 
-    # 3. Structural filtering
+    # 3. Structural & record-type filtering
+    if "record_type" in out.columns:
+        rtypes = out["record_type"].fillna("message").astype(str)
+        if flt.selected_record_types:
+            mask &= rtypes.isin(set(flt.selected_record_types))
+            active.append(f"Record types: {', '.join(flt.selected_record_types)}")
+        if flt.excluded_record_types:
+            mask &= ~rtypes.isin(set(flt.excluded_record_types))
+            active.append(f"Excluded types: {', '.join(flt.excluded_record_types)}")
+
+    if flt.multiline_only and "is_multiline" in out.columns:
+        mask &= out["is_multiline"].astype(bool)
+        active.append("Multiline only")
+
     if flt.exclude_empty:
         mask &= texts.str.strip() != ""
         active.append("Drop empty")
