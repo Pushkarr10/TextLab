@@ -12,15 +12,25 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from backend.app.core.security import PathSecurityError
+from backend.app.experiments.catalog import CATALOG, CATEGORIES
 from backend.app.ingestion.zip_guard import ArchiveValidationError
+from backend.app.intelligence.conversational import analyze_conversational
+from backend.app.intelligence.emojis import analyze_emojis
+from backend.app.intelligence.expressions import track_expressions
+from backend.app.intelligence.ngrams import analyze_ngrams
+from backend.app.intelligence.overview import compute_overview
+from backend.app.intelligence.temporal import analyze_temporal
+from backend.app.intelligence.vocabulary import analyze_vocabulary
 from backend.app.models.schemas import (
     DatasetFilterRequest,
     ExecuteRequest,
     ExperimentCreate,
     OutputItem,
+    PreprocessingConfig,
     ProjectCreate,
     SaveSubsetRequest,
 )
+from backend.app.preprocessing.pipeline import run_preprocessing
 from backend.app.services.runtime import TextLabRuntime
 from backend.app.services.templates import get_template, list_templates
 
@@ -106,6 +116,8 @@ async def extract_zip(request: Request) -> JSONResponse:
     dataset_name = str(form.get("dataset_name", "dataset"))
     text_field = str(form.get("text_field", "text"))
     doc_id_field = str(form.get("doc_id_field", "")).strip() or None
+    sender_field = str(form.get("sender_field", "")).strip() or None
+    timestamp_field = str(form.get("timestamp_field", "")).strip() or None
     txt_line_mode = str(form.get("txt_line_mode", "false")).lower() == "true"
 
     try:
@@ -119,6 +131,8 @@ async def extract_zip(request: Request) -> JSONResponse:
             selected_members=selected,
             text_field=text_field,
             doc_id_field=doc_id_field,
+            sender_field=sender_field,
+            timestamp_field=timestamp_field,
             txt_line_mode=txt_line_mode,
         )
         return JSONResponse({"dataset": ds.model_dump(), "errors": errors}, status_code=201)
@@ -170,10 +184,11 @@ async def filter_dataset(request: Request) -> JSONResponse:
     ds_id = request.path_params["dataset_id"]
     try:
         flt = DatasetFilterRequest.model_validate(await request.json())
-        df = rt.datasets.filter_dataset(ds_id, flt)
+        df, summary = rt.datasets.filter_with_summary(ds_id, flt)
         return JSONResponse(
             {
                 "matched": int(len(df)),
+                "summary": summary.model_dump(),
                 "rows": json.loads(df.head(200).to_json(orient="records", default_handler=str)),
             }
         )
@@ -181,6 +196,102 @@ async def filter_dataset(request: Request) -> JSONResponse:
         return _err(str(exc), 404)
     except (ValidationError, ValueError) as exc:
         return _err(str(exc), 400)
+
+
+async def dataset_intelligence(request: Request) -> JSONResponse:
+    rt = _rt(request)
+    ds_id = request.path_params["dataset_id"]
+    ds = rt.datasets.get_dataset(ds_id)
+    if ds is None:
+        return _err("Dataset not found", 404)
+    df = rt.datasets.load_dataframe(ds_id)
+    section = request.query_params.get("section", "overview")
+    if section == "overview":
+        return JSONResponse(compute_overview(df, sender_col=ds.sender_field, timestamp_col=ds.timestamp_field))
+    if section == "temporal":
+        grouping = request.query_params.get("grouping", "day")
+        return JSONResponse(analyze_temporal(df, timestamp_col=ds.timestamp_field, sender_col=ds.sender_field, grouping=grouping))  # type: ignore[arg-type]
+    if section == "vocabulary":
+        top_n = int(request.query_params.get("top_n", "20"))
+        return JSONResponse(analyze_vocabulary(df, top_n=top_n))
+    if section == "ngrams":
+        n = int(request.query_params.get("n", "2"))
+        return JSONResponse(analyze_ngrams(df, n=n, sender_col=ds.sender_field, timestamp_col=ds.timestamp_field))
+    if section == "emojis":
+        return JSONResponse(analyze_emojis(df, sender_col=ds.sender_field, timestamp_col=ds.timestamp_field))
+    if section == "conversational":
+        return JSONResponse(analyze_conversational(df, sender_col=ds.sender_field, timestamp_col=ds.timestamp_field))
+    if section == "expressions":
+        raw_expr = request.query_params.get("q", "")
+        exprs = [e.strip() for e in raw_expr.split(",") if e.strip()]
+        return JSONResponse(track_expressions(df, exprs, sender_col=ds.sender_field, timestamp_col=ds.timestamp_field))
+    return _err(f"Unknown section: {section}", 400)
+
+
+async def preprocess_dataset(request: Request) -> JSONResponse:
+    rt = _rt(request)
+    ds_id = request.path_params["dataset_id"]
+    parent = rt.datasets.get_dataset(ds_id)
+    if parent is None:
+        return _err("Dataset not found", 404)
+    try:
+        body = await request.json()
+        cfg = PreprocessingConfig.model_validate(body.get("config", body))
+        save_name = body.get("save_as")
+        df = rt.datasets.load_dataframe(ds_id)
+        out_df, report = run_preprocessing(df, cfg)
+        payload: dict[str, Any] = {"report": report}
+        if save_name:
+            saved = rt.datasets.register_dataframe(
+                project_id=parent.project_id,
+                name=str(save_name),
+                df=out_df,
+                original_filename=f"preprocessed_from_{parent.name}",
+                source_format="processed",
+                stage="processed",
+                text_field=parent.text_field,
+                doc_id_field=parent.doc_id_field,
+                sender_field=parent.sender_field,
+                timestamp_field=parent.timestamp_field,
+                raw_relative_path=parent.raw_relative_path,
+                target_subdir="data/processed",
+                parent_dataset_id=parent.id,
+                processing_meta=report["config"],
+            )
+            payload["dataset"] = saved.model_dump()
+        return JSONResponse(payload, status_code=201 if save_name else 200)
+    except (ValidationError, ValueError) as exc:
+        return _err(str(exc), 400)
+
+
+async def dataset_lineage(request: Request) -> JSONResponse:
+    rt = _rt(request)
+    ds_id = request.path_params["dataset_id"]
+    chain = rt.datasets.get_lineage(ds_id)
+    if not chain:
+        return _err("Dataset not found", 404)
+    return JSONResponse([d.model_dump() for d in chain])
+
+
+async def experiment_catalog_route(request: Request) -> JSONResponse:
+    return JSONResponse(
+        {
+            "categories": list(CATEGORIES),
+            "items": [
+                {
+                    "id": t.id,
+                    "category": t.category,
+                    "title": t.title,
+                    "summary": t.summary,
+                    "filename": t.filename,
+                    "requires": list(t.requires),
+                    "available": t.is_available()[0],
+                    "missing": t.is_available()[1],
+                }
+                for t in CATALOG
+            ],
+        }
+    )
 
 
 async def save_subset(request: Request) -> JSONResponse:
@@ -332,6 +443,7 @@ def build_routes() -> list[Any]:
     return [
         Route("/api/health", health, methods=["GET"]),
         Route("/api/templates", get_templates_route, methods=["GET"]),
+        Route("/api/catalog", experiment_catalog_route, methods=["GET"]),
         Route("/api/projects", list_projects, methods=["GET"]),
         Route("/api/projects", create_project, methods=["POST"]),
         Route("/api/projects/{project_id}", get_project, methods=["GET"]),
@@ -341,8 +453,11 @@ def build_routes() -> list[Any]:
         Route("/api/projects/{project_id}/datasets/extract", extract_zip, methods=["POST"]),
         Route("/api/datasets/{dataset_id}/stats", get_dataset_stats, methods=["GET"]),
         Route("/api/datasets/{dataset_id}/preview", preview_dataset, methods=["GET"]),
+        Route("/api/datasets/{dataset_id}/lineage", dataset_lineage, methods=["GET"]),
+        Route("/api/datasets/{dataset_id}/intelligence", dataset_intelligence, methods=["GET"]),
         Route("/api/datasets/{dataset_id}/filter", filter_dataset, methods=["POST"]),
         Route("/api/datasets/{dataset_id}/subset", save_subset, methods=["POST"]),
+        Route("/api/datasets/{dataset_id}/preprocess", preprocess_dataset, methods=["POST"]),
         Route("/api/projects/{project_id}/kernel/status", kernel_status, methods=["GET"]),
         Route("/api/projects/{project_id}/kernel/start", kernel_start, methods=["POST"]),
         Route("/api/projects/{project_id}/kernel/restart", kernel_restart, methods=["POST"]),

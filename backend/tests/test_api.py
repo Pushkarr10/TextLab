@@ -45,6 +45,27 @@ def test_api_health_project_ingest_and_filter(tmp_path):
         flt = client.post(f"/api/datasets/{ds_id}/filter", json={"search": "textlab"})
         assert flt.status_code == 200
         assert flt.json()["matched"] == 1
+        assert flt.json()["summary"]["remaining"] == 1
+
+        # Intelligence, preprocessing, lineage, catalog
+        ov = client.get(f"/api/datasets/{ds_id}/intelligence?section=overview")
+        assert ov.status_code == 200
+        assert ov.json()["total_documents"] == 2
+
+        pp = client.post(
+            f"/api/datasets/{ds_id}/preprocess",
+            json={"config": {"lowercase": True}, "save_as": "notes_clean"},
+        )
+        assert pp.status_code == 201
+        proc_id = pp.json()["dataset"]["id"]
+
+        lin = client.get(f"/api/datasets/{proc_id}/lineage")
+        assert lin.status_code == 200
+        assert [d["stage"] for d in lin.json()] == ["raw", "processed"]
+
+        cat = client.get("/api/catalog")
+        assert cat.status_code == 200
+        assert len(cat.json()["categories"]) == 7
 
         # Templates
         tpl = client.get("/api/templates")

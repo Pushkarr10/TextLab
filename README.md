@@ -1,76 +1,40 @@
-# TextLab — Local NLP Experimentation Workbench
+# TextLab — Guided Local NLP Research Laboratory
 
-**TextLab** is a local-first, open-source NLP experimentation workbench built with **Streamlit**, a **persistent IPython kernel engine (`jupyter_client` + ZeroMQ)**, **SQLite**, and an optional low-latency **Starlette ASGI + WebSocket API**.
+**TextLab** is a local-first, open-source NLP experimentation laboratory built with **Streamlit**, a **persistent IPython kernel engine (`jupyter_client` + ZeroMQ)**, **SQLite (WAL mode)**, and an optional low-latency **Starlette ASGI + WebSocket API**.
 
-No cloud services, no paid APIs, and no black-box automated NLP buttons — you write, run, modify, and compare real Python NLP algorithms with full control.
+## Six-Stage Research Workflow
 
-## Why This Stack? (Lowest-Lag Architecture)
+TextLab guides you sequentially through real data preparation, exploration, and experimentation — never hiding algorithms behind black-box buttons or mutating original datasets:
 
-- **Zero-hop Streamlit → Engine path:** Streamlit caches a singleton `TextLabRuntime` via `@st.cache_resource`, calling backend services directly in-process (**~0 ms HTTP/serialization overhead**).
-- **Direct ZeroMQ Kernel Execution:** Each project gets its own isolated, persistent IPython kernel process (`jupyter_client` over local ZMQ sockets). Variables survive across runs and separate projects never share namespaces.
-- **Starlette ASGI + WebSocket API:** For headless scripts or future React/Monaco frontends, `backend/app/main.py` exposes the exact same services via Starlette ASGI (`127.0.0.1:8000`) with lower dispatch overhead than heavier wrappers and native WebSocket IOPub streaming.
+1. **Dataset Import** — Secure ZIP inspection (blocks traversal, symlinks, encrypted entries, and ZIP bombs), multi-format parsing (`TXT`, `CSV`, `TSV`, `JSON`, `JSONL`), smart auto-detection and mapping of `text`, `doc_id`, `sender`, and `timestamp` fields, and untouched raw archive preservation.
+2. **Dataset Filtering** — Backend-driven participant, temporal (date range, year, month, hour-of-day), keyword (include any/all, exclude, exact phrase, regex), length, emoji/URL/number, empty, and duplicate filtering. Saves immutable `filtered` dataset versions with full lineage.
+3. **Exploration & Intelligence** — Live statistics calculated from the active dataset version: overview & composition, temporal trends & inactive gaps, raw vs stopword-filtered vocabulary, configurable n-grams, Unicode grapheme-cluster emoji analytics, custom expression tracking (variants kept distinct unless explicitly grouped), strictly statistical conversational metrics, and custom search/inspection.
+4. **Text Preprocessing** — 12 toggleable, reproducible cleaning operations with before/after diff preview, vocabulary deltas, and immutable `processed` dataset versioning.
+5. **NLP Experimentation** — Categorized templates across Text Representation, Linguistic Processing, Classification, Clustering, Topic Modelling, Sentiment Analysis, and Similarity & Retrieval — each opens as fully editable Python code targeting the active dataset.
+6. **Advanced Python Lab** — Multi-tab editor backed by an isolated persistent IPython kernel per project over local ZeroMQ. Variables persist across runs, relative paths point to the project root, and DataFrames, Matplotlib PNGs, and interactive Plotly figures render inline.
 
-## Prerequisites
-
-- Python 3.10+ (tested on Python 3.14)
-- Packages listed in `backend/requirements.txt`
-
-## Installation
+## Quick Start
 
 ```powershell
 git clone https://github.com/Pushkarr10/TextLab.git
 cd TextLab
-pip install -r backend/requirements.txt
-```
+pip install -r requirements.txt
 
-## Running Locally
-
-### Start the Streamlit Workbench (Recommended)
-```powershell
+# Launch Streamlit Workbench (zero-hop in-process engine)
 .\scripts\run_streamlit.ps1
-# or directly:
+# or:
 streamlit run streamlit_app.py --server.address 127.0.0.1 --server.port 8501
-```
-Open `http://127.0.0.1:8501` in your browser.
 
-### Start the Optional Starlette ASGI API
-```powershell
+# Optional Starlette ASGI REST + WebSocket API
 .\scripts\run_api.ps1
-# or directly:
-uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
-## Quick Workflow
-
-1. Create a project in the left sidebar (provisions `workspace/projects/<slug>/`).
-2. Open **Ingestion**, upload a `.zip` containing `.txt`, `.csv`, `.tsv`, `.json`, or `.jsonl` files, inspect entries, select files, extract safely, map the text column/field, and register the dataset.
-3. Open **Explorer** to inspect real stats, interactive Plotly charts, search/filter documents, and save filtered subsets as new immutable datasets.
-4. Open **Code Lab**, load a dataset using a **relative path**:
-   ```python
-   import pandas as pd
-   df = pd.read_csv("data/processed/<dataset>.csv")
-   df.head()
-   ```
-5. Execute custom Python, view DataFrames, inline Matplotlib PNGs, and interactive Plotly figures, inspect live kernel variables, and save scripts independently of kernel state.
-6. Record runs under **Experiments** (captures SHA-256 dataset/script hashes and environment versions) and compare results side by side.
-
-## Running Tests
+## Testing
 
 ```powershell
 python -m pytest -v
 ```
 
-Tests verify ZIP traversal/bomb guards, format parsing, duplicate detection, filtering, persistent kernel variables, error tracebacks, DataFrame & Matplotlib outputs, project isolation, restart persistence, and Starlette API endpoints.
-
 ## Security Notice
 
-User-written Python code runs locally with your OS user account's permissions. Keep both servers bound strictly to `127.0.0.1` and only run code from trusted projects.
-
-## Documentation
-
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- [docs/DATA_INGESTION.md](docs/DATA_INGESTION.md)
-- [docs/EXECUTION_ENGINE.md](docs/EXECUTION_ENGINE.md)
-- [docs/API_REFERENCE.md](docs/API_REFERENCE.md)
-- [docs/WORKSPACE_STRUCTURE.md](docs/WORKSPACE_STRUCTURE.md)
-- [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md)
+User-written Python runs locally with your OS user account's permissions. Keep servers bound to `127.0.0.1` and only run code from trusted projects.

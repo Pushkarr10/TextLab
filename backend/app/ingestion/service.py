@@ -94,6 +94,8 @@ class IngestionService:
         extracted_rel_paths: list[str],
         text_field: str = "text",
         doc_id_field: str | None = None,
+        sender_field: str | None = None,
+        timestamp_field: str | None = None,
         txt_line_mode: bool = False,
     ) -> tuple[DatasetOut, list[str]]:
         root = self.projects.project_root(project_id)
@@ -111,6 +113,8 @@ class IngestionService:
             file_pairs,
             text_field=text_field,
             doc_id_field=doc_id_field or None,
+            sender_field=sender_field or None,
+            timestamp_field=timestamp_field or None,
             txt_line_mode=txt_line_mode,
         )
         source_format = next(iter(formats)) if len(formats) == 1 else "mixed"
@@ -120,8 +124,11 @@ class IngestionService:
             df=df,
             original_filename=original_filename,
             source_format=source_format,
+            stage="raw",
             text_field=text_field,
             doc_id_field=doc_id_field or None,
+            sender_field="sender" if sender_field and "sender" in df.columns else None,
+            timestamp_field="timestamp" if timestamp_field and "timestamp" in df.columns else None,
             raw_relative_path=raw_archive_rel,
             target_subdir="data/processed",
         )
@@ -136,9 +143,11 @@ class IngestionService:
         selected_members: list[str],
         text_field: str = "text",
         doc_id_field: str | None = None,
+        sender_field: str | None = None,
+        timestamp_field: str | None = None,
         txt_line_mode: bool = False,
     ) -> tuple[DatasetOut, list[str]]:
-        """Convenience one-step helper used by tests & CLI."""
+        """Convenience one-step helper used by tests & API."""
         result = self.extract_and_detect_schema(
             project_id, archive_bytes, archive_name, selected_members
         )
@@ -151,6 +160,8 @@ class IngestionService:
             extracted_rel_paths=rel_paths,
             text_field=text_field,
             doc_id_field=doc_id_field,
+            sender_field=sender_field,
+            timestamp_field=timestamp_field,
             txt_line_mode=txt_line_mode,
         )
         return ds, result["errors"] + parse_errors

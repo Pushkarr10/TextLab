@@ -1,23 +1,27 @@
 # Architecture
 
-TextLab uses a modular, local-first monolith with two front doors sharing a single Python service core (`TextLabRuntime`):
+TextLab uses a modular local-first monolith sharing a single in-process runtime (`TextLabRuntime`):
 
 ```text
-Streamlit Workbench (streamlit_app.py)      Starlette ASGI API (backend/app/main.py)
-      │ zero-hop @st.cache_resource               │ REST + WebSocket (/ws/kernel/{id})
-      └──────────────────────┬────────────────────┘
-                             ▼
-                  TextLabRuntime (backend/app/services/runtime.py)
-     ┌──────────────┬────────┴────────┬───────────────┬──────────────┐
-ProjectService  IngestionService  DatasetService  KernelPool  ExperimentService
-     │              │                 │               │              │
-     └──────────────┴────────┬────────┴───────────────┴──────────────┘
-                             ▼
-          SQLite (WAL mode) + Local Project Workspaces (workspace/projects/<slug>/)
+Streamlit Research UI (6 Stages)             Starlette ASGI API (backend/app/main.py)
+   │ zero-hop @st.cache_resource                  │ REST + WebSocket (/ws/kernel/{id})
+   └──────────────────────┬───────────────────────┘
+                          ▼
+               TextLabRuntime (backend/app/services/runtime.py)
+  ┌───────────┬───────────┼───────────┬──────────────┬──────────────┐
+Projects  Ingestion   Filtering  Intelligence  Preprocessing  KernelPool / Experiments
+  │           │           │           │              │              │
+  └───────────┴───────────┴───────────┴──────────────┴──────────────┘
+                          ▼
+      SQLite v2 (WAL mode, lineage) + Local Workspaces (workspace/projects/<slug>/)
 ```
 
-## Latency Decision
+## Dataset Lineage Model
 
-- **UI path:** Calling `TextLabRuntime` directly inside Streamlit eliminates localhost HTTP serialization and TCP overhead (~0 ms dispatch).
-- **Execution path:** Persistent `jupyter_client` kernels speak over local **ZeroMQ** sockets rather than spawning a Python subprocess per click.
-- **External API path:** `starlette 1.3.1` + `uvicorn` + `websockets` + `pydantic v2` provides low-overhead ASGI routing and streaming WebSocket execution with zero extra dependencies.
+Every dataset row carries `stage` (`raw` | `filtered` | `processed`), `version`, `parent_dataset_id`, `sender_field`, `timestamp_field`, `filter_meta_json`, `processing_meta_json`, and `metadata_summary_json`. Original imported archives and datasets are never silently modified.
+
+## Low-Latency Execution
+
+- **UI → Backend:** Zero-hop Python calls (`@st.cache_resource`) plus `@st.cache_data` keyed on `(dataset_id, sha256, config)`.
+- **Code Execution:** Isolated persistent IPython subprocess per project over local ZeroMQ sockets.
+- **External API:** Lightweight `starlette` ASGI + WebSocket server bound to `127.0.0.1:8000`.

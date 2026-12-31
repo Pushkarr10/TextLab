@@ -5,25 +5,21 @@ Base URL: `http://127.0.0.1:8000` (bound strictly to localhost).
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/health` | Runtime health & active kernel count |
-| `GET` | `/api/templates` | List starter templates (pass `?name=<file>` for content) |
-| `GET` | `/api/projects` | List projects |
-| `POST` | `/api/projects` | Create project & provision directories |
-| `GET` | `/api/projects/{project_id}` | Get project details |
-| `DELETE` | `/api/projects/{project_id}` | Shutdown kernel & delete project |
-| `GET` | `/api/projects/{project_id}/datasets` | List registered datasets |
-| `POST` | `/api/projects/{project_id}/datasets/inspect-zip` | Multipart ZIP inspection |
-| `POST` | `/api/projects/{project_id}/datasets/extract` | Extract selected entries & register dataset |
-| `GET` | `/api/datasets/{dataset_id}/stats` | Dataset statistics |
-| `GET` | `/api/datasets/{dataset_id}/preview` | Paginated preview (`limit`, `offset`) |
-| `POST` | `/api/datasets/{dataset_id}/filter` | Non-destructive search/filter preview |
-| `POST` | `/api/datasets/{dataset_id}/subset` | Save filtered subset as new dataset |
-| `GET` | `/api/projects/{project_id}/kernel/status` | Kernel state, PID & execution count |
-| `POST` | `/api/projects/{project_id}/kernel/start` | Start persistent kernel |
-| `POST` | `/api/projects/{project_id}/kernel/restart` | Restart kernel (clear state) |
-| `POST` | `/api/projects/{project_id}/kernel/interrupt` | Interrupt running execution |
-| `POST` | `/api/projects/{project_id}/kernel/execute` | Execute Python code synchronously |
-| `GET` | `/api/projects/{project_id}/kernel/variables` | Inspect user namespace variables |
-| `WS` | `/ws/kernel/{project_id}` | Stream IOPub execution output live |
-| `GET` | `/api/projects/{project_id}/experiments` | List experiments |
-| `POST` | `/api/projects/{project_id}/experiments` | Record experiment with hashes & env snapshot |
-| `GET` | `/api/projects/{project_id}/files?path=.` | Safe directory listing inside project root |
+| `GET` | `/api/catalog` | Categorized NLP experimentation catalog |
+| `GET` | `/api/templates` | Starter script templates (`?name=<file>`) |
+| `GET/POST` | `/api/projects` | List or create projects |
+| `GET/DELETE` | `/api/projects/{id}` | Inspect or delete project |
+| `GET` | `/api/projects/{id}/datasets` | List versioned datasets |
+| `POST` | `/api/projects/{id}/datasets/inspect-zip` | Safe multipart ZIP inspection |
+| `POST` | `/api/projects/{id}/datasets/extract` | Extract selected files & map `text`, `doc_id`, `sender`, `timestamp` |
+| `GET` | `/api/datasets/{id}/stats` | Dataset summary statistics |
+| `GET` | `/api/datasets/{id}/lineage` | Full `[raw -> filtered -> processed]` lineage chain |
+| `GET` | `/api/datasets/{id}/preview` | Paginated record preview |
+| `GET` | `/api/datasets/{id}/intelligence?section=...` | `overview`, `temporal`, `vocabulary`, `ngrams`, `emojis`, `expressions`, `conversational` |
+| `POST` | `/api/datasets/{id}/filter` | Non-destructive backend filtering + summary counts |
+| `POST` | `/api/datasets/{id}/subset` | Save immutable `filtered` dataset version |
+| `POST` | `/api/datasets/{id}/preprocess` | Preview or save (`save_as`) immutable `processed` dataset version |
+| `GET/POST` | `/api/projects/{id}/kernel/{status,start,restart,interrupt,execute,variables}` | Persistent kernel lifecycle |
+| `WS` | `/ws/kernel/{id}` | Live IOPub execution streaming |
+| `GET/POST` | `/api/projects/{id}/experiments` | List or record experiments |
+| `GET` | `/api/projects/{id}/files?path=.` | Path-confined file listing |

@@ -16,7 +16,7 @@ def _default_workspace_dir() -> Path:
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "TextLab"
-    version: str = "0.2.0"
+    version: str = "0.3.0"
     host: str = "127.0.0.1"
     api_port: int = 8000
     workspace_dir: Path = field(default_factory=_default_workspace_dir)
